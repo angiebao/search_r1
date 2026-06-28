@@ -56,6 +56,7 @@ Paper: [link1](https://arxiv.org/pdf/2503.09516), [link2](https://arxiv.org/abs/
 - [Quick start](#quick-start)
 - [Preliminary results](#preliminary-results)
 - [Inference](#inference)
+- [CiteSearch-R1](#citesearch-r1)
 - [Use your own dataset](#use-your-own-dataset)
 - [Use your own search engine](#use-your-own-search-engine)
 - [Features](#features)
@@ -153,6 +154,101 @@ conda activate searchr1
 python infer.py
 ```
 You can modify the ```question``` on line 7 to something you're interested in.
+
+## CiteSearch-R1
+
+CiteSearch-R1 extends Search-R1 from answer-only search use to evidence-grounded search use. The model is prompted and rewarded to search, answer, cite retrieved documents, estimate confidence, and abstain with `INSUFFICIENT_EVIDENCE` when evidence is missing.
+
+### Data
+
+Create a small smoke dataset:
+
+```bash
+python scripts/data_process/hotpot_citesearch.py \
+  --local_dir data/hotpot_citesearch_smoke \
+  --train_size 20 \
+  --test_size 10
+```
+
+Create the default local dataset:
+
+```bash
+python scripts/data_process/hotpot_citesearch.py \
+  --local_dir data/hotpot_citesearch \
+  --train_size 20000 \
+  --test_size 2000
+```
+
+The processor writes:
+
+- `train.parquet`
+- `test.parquet`
+- `corpus.jsonl`
+
+Each training item uses `data_source=hotpot_citesearch` and includes citation ground truth under `reward_model.ground_truth`.
+
+### Retriever
+
+Build a BM25 index over the generated corpus:
+
+```bash
+python search_r1/search/index_builder.py \
+  --retrieval_method bm25 \
+  --corpus_path data/hotpot_citesearch/corpus.jsonl \
+  --save_dir data/hotpot_citesearch/index
+```
+
+Launch retrieval:
+
+```bash
+bash example/retriever/retrieval_launch_citesearch_bm25.sh
+```
+
+The server exposes the usual Search-R1 endpoint:
+
+```text
+http://127.0.0.1:8000/retrieve
+```
+
+### Training
+
+Run local GRPO training when GPUs are available:
+
+```bash
+bash train_citesearch_grpo.sh
+```
+
+Useful overrides:
+
+```bash
+DATA_DIR=data/hotpot_citesearch_smoke \
+CUDA_VISIBLE_DEVICES=0 \
+N_GPUS_PER_NODE=1 \
+LOGGER="['console']" \
+bash train_citesearch_grpo.sh
+```
+
+The default model is `Qwen/Qwen2.5-3B`, with `max_turns=4`, `retriever.topk=5`, `n_agent=5`, and actor-side KL loss enabled.
+
+### Reward
+
+`verl/utils/reward_score/citesearch.py` scores:
+
+- answer exact/sub-string match
+- citation title F1 against HotpotQA supporting titles
+- whether cited evidence contains the answer
+- final tag format
+- confidence calibration
+- small penalty for excessive searches
+
+Expected report metrics:
+
+- answer EM/F1
+- citation title precision/recall/F1
+- valid final-format rate
+- average searches per question
+- unsupported-answer rate
+- abstention precision/recall for future unanswerable data
 
 ## Use your own dataset
 

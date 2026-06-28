@@ -58,12 +58,22 @@ class LLMGenerationManager:
             skip_special_tokens=True
         )
 
-        responses_str = [resp.split('</search>')[0] + '</search>'
-                 if '</search>' in resp 
-                 else resp.split('</answer>')[0] + '</answer>'
-                 if '</answer>' in resp 
-                 else resp
-                 for resp in responses_str]
+        def _truncate_response(resp: str) -> str:
+            search_end = resp.find('</search>')
+            answer_start = resp.find('<answer>')
+            if search_end != -1 and (answer_start == -1 or search_end < answer_start):
+                return resp[:search_end + len('</search>')]
+
+            confidence_end = resp.find('</confidence>', answer_start if answer_start != -1 else 0)
+            if answer_start != -1 and confidence_end != -1:
+                return resp[:confidence_end + len('</confidence>')]
+
+            answer_end = resp.find('</answer>')
+            if answer_end != -1:
+                return resp[:answer_end + len('</answer>')]
+            return resp
+
+        responses_str = [_truncate_response(resp) for resp in responses_str]
 
         if self.config.no_think_rl:
             raise ValueError('stop')
